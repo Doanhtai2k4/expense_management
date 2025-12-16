@@ -211,10 +211,17 @@
                     <li class="nav-item dropdown">
                         <a class="nav-link dropdown-toggle" href="#" id="userDropdown" role="button"
                             data-bs-toggle="dropdown">
-                            <i class="fas fa-user-circle"></i> {{ current_user.username }}
+                            <!-- check hiển thị avata lên trên -->
+                            {% if current_user.avatar and current_user.avatar != 'default-avatar.png' %}
+                            <img src="{{ url_for('static', filename='avatars/' + current_user.avatar) }}" alt="avatar"
+                                style="width:32px; height:32px; object-fit:cover; border-radius:50%; margin-right:6px; border:2px solid #6366f1;">
+                            {% else %}
+                            <i class="fas fa-user-circle"></i>
+                            {% endif %}
+                            {{ current_user.username }}
                         </a>
                         <ul class="dropdown-menu dropdown-menu-end">
-                            <li><a class="dropdown-item" href="#">
+                            <li><a class="dropdown-item" href="{{ url_for('profile') }}">
                                     <i class="fas fa-user-cog"></i> Hồ sơ
                                 </a></li>
                             <li>

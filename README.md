@@ -322,13 +322,12 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 Nếu bạn có câu hỏi hoặc gặp vấn đề, vui lòng:
 
 1. Mở issue trên GitHub
-2. Email: support@expensemanager.com
-3. Tham gia Discord: [link]
+2. Email: taida8386@gmail.com
 
 ---
 
 <div align="center">
-  Made with ❤️ by Your Name
+  Made with ❤️ by Đỗ Anh Tài
   <br>
   ⭐ Star this repo if you find it helpful!
 </div>

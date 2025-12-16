@@ -1,3 +1,4 @@
+from werkzeug.utils import secure_filename
 import os
 from flask import Flask, render_template, request, jsonify, redirect, url_for, flash, send_file
 from flask_login import LoginManager, login_user, logout_user, login_required, current_user
@@ -136,9 +137,9 @@ def dashboard():
                 Transaction.type == 'expense',
                 Transaction.transaction_date >= start_of_month).scalar() or 0
     
-    # Giao dịch gần đây
+    # Giao dịch gần đây gioi han 6
     recent_transactions = Transaction.query.filter_by(user_id=current_user.id)\
-        .order_by(Transaction.transaction_date.desc()).limit(10).all()
+        .order_by(Transaction.transaction_date.desc()).limit(6).all()
     
     return render_template('dashboard.html',
                           monthly_income=float(monthly_income),
@@ -152,16 +153,17 @@ def dashboard():
 @login_required
 def transactions():
     page = request.args.get('page', 1, type=int)
-    per_page = 20
+    # phân trang giao dịch
+    per_page = 7
     
-    transactions = Transaction.query.filter_by(user_id=current_user.id)\
+    transactions_pagination = Transaction.query.filter_by(user_id=current_user.id)\
         .order_by(Transaction.transaction_date.desc())\
         .paginate(page=page, per_page=per_page, error_out=False)
-    
+
+
     categories = Category.query.filter_by(user_id=current_user.id).all()
-    
     return render_template('transactions.html', 
-                          transactions=transactions,
+                          transactions=transactions_pagination,
                           categories=categories)
 
 @app.route('/transaction/add', methods=['POST'])
@@ -176,13 +178,19 @@ def add_transaction():
         raw_amount = raw_amount.replace('.', '').replace(',', '')
     amount = Decimal(raw_amount)
 
+    # Lấy thời gian nhập từ input datetime-local (giờ local user)
+    transaction_date_str = data.get('transaction_date')
+    if transaction_date_str:
+        transaction_date = datetime.strptime(transaction_date_str, '%Y-%m-%dT%H:%M')
+    else:
+        transaction_date = datetime.now()
     transaction = Transaction(
         user_id=current_user.id,
         category_id=data.get('category_id'),
         type=data.get('type'),
         amount=amount,
         description=data.get('description'),
-        transaction_date=datetime.strptime(data.get('transaction_date'), '%Y-%m-%dT%H:%M'),
+        transaction_date=transaction_date,
         payment_method=data.get('payment_method', 'cash'),
         # QR Payment info (nếu có)
         bank_name=data.get('bank_name'),
@@ -365,6 +373,61 @@ def add_category():
     db.session.commit()
     flash('Thêm danh mục thành công!', 'success')
     return redirect(url_for('categories'))
+
+# ==================== PROFILE ====================
+
+@app.route('/profile', methods=['GET', 'POST'])
+@login_required
+def profile():
+    if request.method == 'POST':
+        full_name = request.form.get('full_name')
+        phone = request.form.get('phone')
+        avatar_file = request.files.get('avatar')
+
+        if full_name:
+            current_user.full_name = full_name
+        if phone:
+            current_user.phone = phone
+
+        # Xử lý upload avatar
+        if avatar_file and avatar_file.filename:
+            filename = secure_filename(avatar_file.filename)
+            avatar_path = os.path.join(app.static_folder, 'avatars', filename)
+            avatar_file.save(avatar_path)
+            current_user.avatar = filename
+
+        db.session.commit()
+        flash('Cập nhật hồ sơ thành công!', 'success')
+        return redirect(url_for('profile'))
+
+    return render_template('profile.html')
+
+# ==================== CHANGE PASSWORD ====================
+
+@app.route('/change-password', methods=['GET', 'POST'])
+@login_required
+def change_password():
+    if request.method == 'POST':
+        current_password = request.form.get('current_password')
+        new_password = request.form.get('new_password')
+        confirm_password = request.form.get('confirm_password')
+
+        if not current_user.check_password(current_password):
+            flash('Mật khẩu hiện tại không đúng!', 'danger')
+            return redirect(url_for('change_password'))
+        if new_password != confirm_password:
+            flash('Mật khẩu mới không khớp!', 'danger')
+            return redirect(url_for('change_password'))
+        if len(new_password) < 6:
+            flash('Mật khẩu mới phải có ít nhất 6 ký tự!', 'danger')
+            return redirect(url_for('change_password'))
+
+        current_user.set_password(new_password)
+        db.session.commit()
+        flash('Đổi mật khẩu thành công!', 'success')
+        return redirect(url_for('profile'))
+
+    return render_template('change_password.html')
 
 # ==================== DATABASE INIT ====================
 

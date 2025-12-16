@@ -146,8 +146,8 @@
 
                     <div class="mb-3">
                         <label for="amount" class="form-label fw-semibold">Số tiền (VNĐ)</label>
-                        <input type="number" class="form-control" id="amount" name="amount" placeholder="0" required
-                            min="0" step="1000">
+                        <input type="text" class="form-control" id="amount" name="amount" placeholder="0" required
+                            autocomplete="off" inputmode="numeric" pattern="[0-9,.]*" min="0">
                     </div>
 
                     <div class="mb-3">
@@ -159,7 +159,7 @@
                     <div class="mb-3">
                         <label for="transaction_date" class="form-label fw-semibold">Ngày giờ</label>
                         <input type="datetime-local" class="form-control" id="transaction_date" name="transaction_date"
-                            required>
+                            required autocomplete="off">
                     </div>
 
                     <div class="mb-3">
@@ -187,19 +187,53 @@
 
 {% block extra_js %}
 <script>
-    // Set default datetime to now
-    document.getElementById('transaction_date').value = new Date().toISOString().slice(0, 16);
+    // Đặt lại giá trị ngày giờ mỗi khi mở modal thêm giao dịch
+    function setDefaultDateTime() {
+        const now = new Date();
+        // Lấy đúng định dạng yyyy-MM-ddTHH:mm cho input datetime-local
+        const offset = now.getTimezoneOffset();
+        const local = new Date(now.getTime() - offset * 60000);
+        document.getElementById('transaction_date').value = local.toISOString().slice(0, 16);
+    }
 
-    // Check if there's QR scan data and auto-open modal
+    // Nếu dùng modal Bootstrap, nên reset khi mở modal
     document.addEventListener('DOMContentLoaded', function () {
-        const qrData = localStorage.getItem('qr_scan_data');
+        const modal = document.getElementById('addTransactionModal');
+        if (modal) {
+            modal.addEventListener('show.bs.modal', setDefaultDateTime);
+        } else {
+            // fallback: đặt luôn khi load trang
+            setDefaultDateTime();
+        }
 
+        // Định dạng số tiền khi nhập
+        const amountInput = document.getElementById('amount');
+        amountInput.addEventListener('input', function (e) {
+            let value = this.value.replace(/[^\d]/g, '');
+            if (value) {
+                this.value = Number(value).toLocaleString('vi-VN');
+            } else {
+                this.value = '';
+            }
+        });
+
+        // Khi submit form, bỏ định dạng để gửi số nguyên cho backend
+        const form = amountInput.closest('form');
+        if (form) {
+            form.addEventListener('submit', function () {
+                let raw = amountInput.value.replace(/[^\d]/g, '');
+                amountInput.value = raw;
+            });
+        }
+
+        // Check if there's QR scan data and auto-open modal
+        const qrData = localStorage.getItem('qr_scan_data');
         if (qrData) {
             try {
                 const data = JSON.parse(qrData);
 
                 // Fill in the form
-                document.getElementById('amount').value = data.amount;
+                amountInput.value = Number(data.amount || 0).toLocaleString('vi-VN');
                 document.getElementById('description').value = data.description || '';
                 document.getElementById('payment_method').value = data.payment_method || 'qr_code';
 

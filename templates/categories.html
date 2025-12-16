@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+
+{% block title %}Danh mục{% endblock %}
+
+{% block content %}
+<div class="container">
+    <div class="row mb-4">
+        <div class="col-md-8">
+            <h1 class="text-white fw-bold">
+                <i class="fas fa-tags"></i> Danh mục
+            </h1>
+        </div>
+        <div class="col-md-4 text-end">
+            <button class="btn btn-success btn-lg" data-bs-toggle="modal" data-bs-target="#addCategoryModal">
+                <i class="fas fa-plus"></i> Thêm danh mục
+            </button>
+        </div>
+    </div>
+
+    <div class="row">
+        <!-- Income Categories -->
+        <div class="col-lg-6 mb-4">
+            <div class="card">
+                <div class="card-body">
+                    <h5 class="card-title fw-bold text-success mb-4">
+                        <i class="fas fa-arrow-down"></i> Danh mục Thu nhập
+                    </h5>
+
+                    <div class="row">
+                        {% for category in categories %}
+                        {% if category.type == 'income' %}
+                        <div class="col-md-6 mb-3">
+                            <div class="card h-100" style="border-left: 4px solid {{ category.color }};">
+                                <div class="card-body">
+                                    <div class="d-flex align-items-center">
+                                        <div class="fs-2 me-3">{{ category.icon }}</div>
+                                        <div>
+                                            <div class="fw-semibold">{{ category.name }}</div>
+                                            <small class="text-muted">Thu nhập</small>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        {% endif %}
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Expense Categories -->
+        <div class="col-lg-6 mb-4">
+            <div class="card">
+                <div class="card-body">
+                    <h5 class="card-title fw-bold text-danger mb-4">
+                        <i class="fas fa-arrow-up"></i> Danh mục Chi tiêu
+                    </h5>
+
+                    <div class="row">
+                        {% for category in categories %}
+                        {% if category.type == 'expense' %}
+                        <div class="col-md-6 mb-3">
+                            <div class="card h-100" style="border-left: 4px solid {{ category.color }};">
+                                <div class="card-body">
+                                    <div class="d-flex align-items-center">
+                                        <div class="fs-2 me-3">{{ category.icon }}</div>
+                                        <div>
+                                            <div class="fw-semibold">{{ category.name }}</div>
+                                            <small class="text-muted">Chi tiêu</small>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        {% endif %}
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Add Category Modal -->
+<div class="modal fade" id="addCategoryModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">
+                    <i class="fas fa-plus-circle"></i> Thêm danh mục mới
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="POST" action="{{ url_for('add_category') }}">
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Loại danh mục</label>
+                        <div class="btn-group w-100" role="group">
+                            <input type="radio" class="btn-check" name="type" id="catTypeIncome" value="income">
+                            <label class="btn btn-outline-success" for="catTypeIncome">
+                                <i class="fas fa-arrow-down"></i> Thu nhập
+                            </label>
+
+                            <input type="radio" class="btn-check" name="type" id="catTypeExpense" value="expense"
+                                checked>
+                            <label class="btn btn-outline-danger" for="catTypeExpense">
+                                <i class="fas fa-arrow-up"></i> Chi tiêu
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="name" class="form-label fw-semibold">Tên danh mục</label>
+                        <input type="text" class="form-control" id="name" name="name"
+                            placeholder="Ví dụ: Cafe, Du lịch..." required>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="icon" class="form-label fw-semibold">Icon (Emoji)</label>
+                        <input type="text" class="form-control" id="icon" name="icon" placeholder="☕ 🎮 🏥..."
+                            maxlength="2">
+                        <small class="text-muted">Chọn 1 emoji làm biểu tượng</small>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="color" class="form-label fw-semibold">Màu sắc</label>
+                        <input type="color" class="form-control form-control-color" id="color" name="color"
+                            value="#3498db">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Hủy</button>
+                    <button type="submit" class="btn btn-primary">
+                        <i class="fas fa-save"></i> Lưu danh mục
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

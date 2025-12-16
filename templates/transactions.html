@@ -1,0 +1,259 @@
+{% extends "base.html" %}
+
+{% block title %}Giao dịch{% endblock %}
+
+{% block content %}
+<div class="container">
+    <div class="row mb-4">
+        <div class="col-md-8">
+            <h1 class="text-white fw-bold">
+                <i class="fas fa-exchange-alt"></i> Quản lý giao dịch
+            </h1>
+        </div>
+        <div class="col-md-4 text-end">
+            <button class="btn btn-success btn-lg" data-bs-toggle="modal" data-bs-target="#addTransactionModal">
+                <i class="fas fa-plus"></i> Thêm giao dịch
+            </button>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-body">
+            {% if transactions.items %}
+            {% for transaction in transactions.items %}
+            <div class="transaction-item {{ transaction.type }}">
+                <div class="d-flex justify-content-between align-items-center">
+                    <div class="d-flex align-items-center flex-grow-1">
+                        <div class="me-3">
+                            {% if transaction.category %}
+                            <span class="category-badge"
+                                style="background-color: {{ transaction.category.color }}22; color: {{ transaction.category.color }}">
+                                {{ transaction.category.icon }} {{ transaction.category.name }}
+                            </span>
+                            {% endif %}
+                        </div>
+                        <div class="flex-grow-1">
+                            <div class="fw-semibold">{{ transaction.description or 'Không có mô tả' }}</div>
+                            <small class="text-muted">
+                                <i class="far fa-calendar"></i>
+                                {{ transaction.transaction_date.strftime('%d/%m/%Y %H:%M') }}
+                                <span class="ms-2">
+                                    <i class="fas fa-credit-card"></i>
+                                    {{ transaction.payment_method }}
+                                </span>
+                            </small>
+                        </div>
+                    </div>
+                    <div class="d-flex align-items-center">
+                        <div class="text-end me-3">
+                            <div class="amount-{{ transaction.type }} fs-5">
+                                {% if transaction.type == 'income' %}+{% else %}-{% endif %}
+                                {{ "{:,.0f}".format(transaction.amount) }} ₫
+                            </div>
+                        </div>
+                        <form method="POST" action="{{ url_for('delete_transaction', id=transaction.id) }}"
+                            onsubmit="return confirm('Bạn có chắc muốn xóa giao dịch này?')">
+                            <button type="submit" class="btn btn-outline-danger btn-sm">
+                                <i class="fas fa-trash"></i>
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+
+            <!-- Pagination -->
+            {% if transactions.pages > 1 %}
+            <nav class="mt-4">
+                <ul class="pagination justify-content-center">
+                    {% if transactions.has_prev %}
+                    <li class="page-item">
+                        <a class="page-link" href="{{ url_for('transactions', page=transactions.prev_num) }}">
+                            <i class="fas fa-chevron-left"></i>
+                        </a>
+                    </li>
+                    {% endif %}
+
+                    {% for page in transactions.iter_pages() %}
+                    {% if page %}
+                    <li class="page-item {% if page == transactions.page %}active{% endif %}">
+                        <a class="page-link" href="{{ url_for('transactions', page=page) }}">{{ page }}</a>
+                    </li>
+                    {% endif %}
+                    {% endfor %}
+
+                    {% if transactions.has_next %}
+                    <li class="page-item">
+                        <a class="page-link" href="{{ url_for('transactions', page=transactions.next_num) }}">
+                            <i class="fas fa-chevron-right"></i>
+                        </a>
+                    </li>
+                    {% endif %}
+                </ul>
+            </nav>
+            {% endif %}
+            {% else %}
+            <div class="text-center py-5">
+                <i class="fas fa-inbox fa-4x text-muted mb-3"></i>
+                <p class="text-muted fs-5">Chưa có giao dịch nào</p>
+                <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addTransactionModal">
+                    <i class="fas fa-plus"></i> Thêm giao dịch đầu tiên
+                </button>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<!-- Add Transaction Modal -->
+<div class="modal fade" id="addTransactionModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">
+                    <i class="fas fa-plus-circle"></i> Thêm giao dịch mới
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="POST" action="{{ url_for('add_transaction') }}">
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Loại giao dịch</label>
+                        <div class="btn-group w-100" role="group">
+                            <input type="radio" class="btn-check" name="type" id="typeIncome" value="income">
+                            <label class="btn btn-outline-success" for="typeIncome">
+                                <i class="fas fa-arrow-down"></i> Thu nhập
+                            </label>
+
+                            <input type="radio" class="btn-check" name="type" id="typeExpense" value="expense" checked>
+                            <label class="btn btn-outline-danger" for="typeExpense">
+                                <i class="fas fa-arrow-up"></i> Chi tiêu
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="category_id" class="form-label fw-semibold">Danh mục</label>
+                        <select class="form-select" id="category_id" name="category_id" required>
+                            <option value="">Chọn danh mục</option>
+                            {% for category in categories %}
+                            <option value="{{ category.id }}" data-type="{{ category.type }}">
+                                {{ category.icon }} {{ category.name }}
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="amount" class="form-label fw-semibold">Số tiền (VNĐ)</label>
+                        <input type="number" class="form-control" id="amount" name="amount" placeholder="0" required
+                            min="0" step="1000">
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="description" class="form-label fw-semibold">Mô tả</label>
+                        <textarea class="form-control" id="description" name="description" rows="3"
+                            placeholder="Nhập mô tả giao dịch..."></textarea>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="transaction_date" class="form-label fw-semibold">Ngày giờ</label>
+                        <input type="datetime-local" class="form-control" id="transaction_date" name="transaction_date"
+                            required>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="payment_method" class="form-label fw-semibold">Phương thức thanh toán</label>
+                        <select class="form-select" id="payment_method" name="payment_method">
+                            <option value="cash">Tiền mặt</option>
+                            <option value="bank_transfer">Chuyển khoản</option>
+                            <option value="credit_card">Thẻ tín dụng</option>
+                            <option value="ewallet">Ví điện tử</option>
+                            <option value="qr_code">QR Code</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Hủy</button>
+                    <button type="submit" class="btn btn-primary">
+                        <i class="fas fa-save"></i> Lưu giao dịch
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    // Set default datetime to now
+    document.getElementById('transaction_date').value = new Date().toISOString().slice(0, 16);
+
+    // Check if there's QR scan data and auto-open modal
+    document.addEventListener('DOMContentLoaded', function () {
+        const qrData = localStorage.getItem('qr_scan_data');
+
+        if (qrData) {
+            try {
+                const data = JSON.parse(qrData);
+
+                // Fill in the form
+                document.getElementById('amount').value = data.amount;
+                document.getElementById('description').value = data.description || '';
+                document.getElementById('payment_method').value = data.payment_method || 'qr_code';
+
+                // Set transaction type
+                if (data.type === 'expense') {
+                    document.getElementById('typeExpense').checked = true;
+                } else {
+                    document.getElementById('typeIncome').checked = true;
+                }
+
+                // Trigger category filter
+                document.getElementById('typeExpense').dispatchEvent(new Event('change'));
+
+                // Open modal
+                const modal = new bootstrap.Modal(document.getElementById('addTransactionModal'));
+                modal.show();
+
+                // Show success message
+                const modalHeader = document.querySelector('#addTransactionModal .modal-header');
+                const successAlert = document.createElement('div');
+                successAlert.className = 'alert alert-success alert-dismissible fade show mt-2 mb-0';
+                successAlert.innerHTML = `
+                <i class="fas fa-check-circle"></i> Đã điền thông tin từ QR Code!
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            `;
+                modalHeader.after(successAlert);
+
+                // Clear stored data
+                localStorage.removeItem('qr_scan_data');
+            } catch (e) {
+                console.error('Error parsing QR data:', e);
+                localStorage.removeItem('qr_scan_data');
+            }
+        }
+    });
+
+    // Filter categories based on transaction type
+    document.querySelectorAll('input[name="type"]').forEach(radio => {
+        radio.addEventListener('change', function () {
+            const type = this.value;
+            const categorySelect = document.getElementById('category_id');
+            const options = categorySelect.querySelectorAll('option');
+
+            options.forEach(option => {
+                if (option.value === '') return;
+                const optionType = option.dataset.type;
+                option.style.display = optionType === type ? 'block' : 'none';
+            });
+
+            categorySelect.value = '';
+        });
+    });
+
+    // Trigger initial filter
+    document.getElementById('typeExpense').dispatchEvent(new Event('change'));
+</script>
+{% endblock %}

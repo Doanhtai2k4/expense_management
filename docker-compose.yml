@@ -1,0 +1,53 @@
+version: '3.8'
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: expense_mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: webapp_qlchitieu_db
+      MYSQL_USER: expense_user
+      MYSQL_PASSWORD: expense_password
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/schema.sql
+    networks:
+      - expense_network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  webapp:
+    build: .
+    container_name: expense_webapp
+    environment:
+      FLASK_ENV: production
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: webapp_qlchitieu_db
+      DB_USER: expense_user
+      DB_PASSWORD: expense_password
+      SECRET_KEY: your-production-secret-key
+      JWT_SECRET_KEY: your-jwt-secret-key
+    ports:
+      - "5000:5000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    volumes:
+      - ./static/uploads:/app/static/uploads
+    networks:
+      - expense_network
+    restart: unless-stopped
+
+volumes:
+  mysql_data:
+
+networks:
+  expense_network:
+    driver: bridge

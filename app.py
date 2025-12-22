@@ -4,7 +4,8 @@ from flask import Flask, render_template, request, jsonify, redirect, url_for, f
 from flask_login import LoginManager, login_user, logout_user, login_required, current_user
 from flask_migrate import Migrate
 from config import config
-from models import db, bcrypt, User, Transaction, Category, Budget
+from models import db, bcrypt, User, Transaction, Category, Budget, SavingJar, SavingJarTransaction
+from decimal import Decimal
 from datetime import datetime, timedelta
 import qrcode
 from io import BytesIO
@@ -147,6 +148,133 @@ def dashboard():
                           balance=float(current_user.balance),
                           recent_transactions=recent_transactions)
 
+# ==================== SAVING JARS (HŨ CHI TIÊU) ====================
+
+@app.route('/saving-jars')
+@login_required
+def saving_jars():
+    jars_active = SavingJar.query.filter_by(user_id=current_user.id, status='active', cancelled=False).order_by(SavingJar.created_at.desc()).all()
+    jars_completed = SavingJar.query.filter_by(user_id=current_user.id, status='completed', cancelled=False).order_by(SavingJar.created_at.desc()).all()
+    jars_cancelled = SavingJar.query.filter_by(user_id=current_user.id, status='cancelled', cancelled=True).order_by(SavingJar.created_at.desc()).all()
+    return render_template('saving_jars.html', jars_active=jars_active, jars_completed=jars_completed, jars_cancelled=jars_cancelled)
+
+# Xoá/hủy hũ chi tiêu
+@app.route('/saving-jar/<int:jar_id>/cancel', methods=['POST'])
+@login_required
+def cancel_saving_jar(jar_id):
+    jar = SavingJar.query.filter_by(id=jar_id, user_id=current_user.id).first_or_404()
+    if jar.status == 'cancelled':
+        flash('Hũ đã bị huỷ trước đó.', 'warning')
+        return redirect(url_for('saving_jars'))
+    if jar.current_amount > 0:
+        flash('Bạn cần rút hết tiền trong hũ trước khi huỷ!', 'danger')
+        return redirect(url_for('saving_jars'))
+    jar.status = 'cancelled'
+    jar.cancelled = True
+    # Lưu lịch sử huỷ
+    from datetime import datetime, timedelta
+    now_vn = datetime.utcnow() + timedelta(hours=7)
+    sjt = SavingJarTransaction(jar_id=jar.id, user_id=current_user.id, type='cancel', amount=0, note='Huỷ hũ chi tiêu', created_at=now_vn)
+    db.session.add(sjt)
+    db.session.commit()
+    flash('Đã huỷ hũ chi tiêu.', 'info')
+    return redirect(url_for('saving_jars'))
+
+@app.route('/saving-jar/add', methods=['GET', 'POST'])
+@login_required
+def add_saving_jar():
+    if request.method == 'POST':
+        name = request.form.get('name')
+        target_amount = request.form.get('target_amount')
+        description = request.form.get('description')
+        icon = request.form.get('icon') or '🏦'
+        color = request.form.get('color') or '#2ecc71'
+        if not name or not target_amount:
+            flash('Tên hũ và số tiền mục tiêu là bắt buộc.', 'danger')
+            return redirect(url_for('add_saving_jar'))
+        jar = SavingJar(user_id=current_user.id, name=name, target_amount=target_amount, description=description, icon=icon, color=color)
+        db.session.add(jar)
+        db.session.commit()
+        flash('Tạo hũ chi tiêu thành công!', 'success')
+        return redirect(url_for('saving_jars'))
+    return render_template('add_saving_jar.html')
+
+
+# Nạp tiền vào hũ (GET: hiển thị form, POST: xử lý nạp)
+@app.route('/saving-jar/<int:jar_id>/deposit', methods=['GET', 'POST'])
+@login_required
+def deposit_saving_jar(jar_id):
+    jar = SavingJar.query.filter_by(id=jar_id, user_id=current_user.id).first_or_404()
+    max_deposit = jar.target_amount - jar.current_amount
+    if request.method == 'POST':
+        amount = request.form.get('amount')
+        note = request.form.get('note')
+        try:
+            amount = Decimal(amount)
+            if amount <= 0 or amount > max_deposit:
+                raise ValueError
+        except:
+            flash(f'Số tiền nạp không hợp lệ. Tối đa có thể nạp: {max_deposit}', 'danger')
+            return redirect(url_for('deposit_saving_jar', jar_id=jar.id))
+        if current_user.balance is None or amount > current_user.balance:
+            flash('Số dư tài khoản không đủ để nạp số tiền này.', 'danger')
+            return redirect(url_for('deposit_saving_jar', jar_id=jar.id))
+        jar.current_amount += amount
+        current_user.balance -= amount
+        # Lưu lịch sử giao dịch hũ
+        from datetime import datetime, timedelta
+        now_vn = datetime.utcnow() + timedelta(hours=7)
+        sjt = SavingJarTransaction(jar_id=jar.id, user_id=current_user.id, type='deposit', amount=amount, note=note, created_at=now_vn)
+        db.session.add(sjt)
+        # Thêm vào bảng giao dịch chung
+        from models import Transaction
+        t = Transaction(user_id=current_user.id, category_id=None, type='expense', amount=amount, description=f'Nạp vào hũ: {jar.name}', payment_method='balance', transaction_date=now_vn)
+        db.session.add(t)
+        # Cập nhật trạng thái nếu đạt mục tiêu
+        if jar.current_amount >= jar.target_amount:
+            jar.status = 'completed'
+        db.session.commit()
+        flash('Nạp tiền vào hũ thành công!', 'success')
+        return redirect(url_for('saving_jars'))
+    # GET: hiển thị form
+    return render_template('deposit_saving_jar.html', jar=jar, max_deposit=max_deposit, balance=current_user.balance)
+
+
+# Rút tiền khỏi hũ (GET: hiển thị form, POST: xử lý rút)
+@app.route('/saving-jar/<int:jar_id>/withdraw', methods=['GET', 'POST'])
+@login_required
+def withdraw_saving_jar(jar_id):
+    jar = SavingJar.query.filter_by(id=jar_id, user_id=current_user.id).first_or_404()
+    if request.method == 'POST':
+        amount = request.form.get('amount')
+        note = request.form.get('note')
+        try:
+            amount = Decimal(amount)
+            if amount <= 0 or amount > jar.current_amount:
+                raise ValueError
+        except:
+            flash('Số tiền rút không hợp lệ.', 'danger')
+            return redirect(url_for('withdraw_saving_jar', jar_id=jar.id))
+        jar.current_amount -= amount
+        current_user.balance += amount
+        # Lưu lịch sử giao dịch hũ
+        from datetime import datetime, timedelta
+        now_vn = datetime.utcnow() + timedelta(hours=7)
+        sjt = SavingJarTransaction(jar_id=jar.id, user_id=current_user.id, type='withdraw', amount=amount, note=note, created_at=now_vn)
+        db.session.add(sjt)
+        # Thêm vào bảng giao dịch chung
+        from models import Transaction
+        t = Transaction(user_id=current_user.id, category_id=None, type='income', amount=amount, description=f'Rút từ hũ: {jar.name}', payment_method='balance', transaction_date=now_vn)
+        db.session.add(t)
+        # Nếu hũ đã completed mà rút thì chuyển lại active
+        if jar.status == 'completed' and jar.current_amount < jar.target_amount:
+            jar.status = 'active'
+        db.session.commit()
+        flash('Rút tiền khỏi hũ thành công!', 'success')
+        return redirect(url_for('saving_jars'))
+    # GET: hiển thị form
+    return render_template('withdraw_saving_jar.html', jar=jar, balance=current_user.balance)
+
 # ==================== TRANSACTIONS ====================
 
 @app.route('/transactions')
@@ -156,15 +284,39 @@ def transactions():
     # phân trang giao dịch
     per_page = 7
     
-    transactions_pagination = Transaction.query.filter_by(user_id=current_user.id)\
-        .order_by(Transaction.transaction_date.desc())\
+    from_date = request.args.get('from_date')
+    to_date = request.args.get('to_date')
+    query = Transaction.query.filter_by(user_id=current_user.id)
+    if from_date:
+        from datetime import datetime
+        query = query.filter(Transaction.transaction_date >= datetime.strptime(from_date, '%Y-%m-%d'))
+    if to_date:
+        from datetime import datetime, timedelta
+        # Đến cuối ngày
+        end_dt = datetime.strptime(to_date, '%Y-%m-%d') + timedelta(days=1)
+        query = query.filter(Transaction.transaction_date < end_dt)
+    transactions_pagination = query.order_by(Transaction.transaction_date.desc())\
         .paginate(page=page, per_page=per_page, error_out=False)
 
+    # Top 5 giao dịch lớn nhất
+    top_transactions = Transaction.query.filter_by(user_id=current_user.id)\
+        .order_by(Transaction.amount.desc())\
+        .limit(5).all()
+
+    # Chuyển transaction_date sang giờ Việt Nam (UTC+7)
+    from datetime import timedelta
+    for t in transactions_pagination.items:
+        if t.transaction_date:
+            t.transaction_date = t.transaction_date + timedelta(hours=7)
+    for t in top_transactions:
+        if t.transaction_date:
+            t.transaction_date = t.transaction_date + timedelta(hours=7)
 
     categories = Category.query.filter_by(user_id=current_user.id).all()
     return render_template('transactions.html', 
                           transactions=transactions_pagination,
-                          categories=categories)
+                          categories=categories,
+                          top_transactions=top_transactions)
 
 @app.route('/transaction/add', methods=['POST'])
 @login_required
@@ -178,19 +330,13 @@ def add_transaction():
         raw_amount = raw_amount.replace('.', '').replace(',', '')
     amount = Decimal(raw_amount)
 
-    # Lấy thời gian nhập từ input datetime-local (giờ local user)
-    transaction_date_str = data.get('transaction_date')
-    if transaction_date_str:
-        transaction_date = datetime.strptime(transaction_date_str, '%Y-%m-%dT%H:%M')
-    else:
-        transaction_date = datetime.now()
     transaction = Transaction(
         user_id=current_user.id,
         category_id=data.get('category_id'),
         type=data.get('type'),
         amount=amount,
         description=data.get('description'),
-        transaction_date=transaction_date,
+        transaction_date=datetime.strptime(data.get('transaction_date'), '%Y-%m-%dT%H:%M'),
         payment_method=data.get('payment_method', 'cash'),
         # QR Payment info (nếu có)
         bank_name=data.get('bank_name'),
@@ -436,6 +582,14 @@ def init_db():
     """Initialize the database."""
     db.create_all()
     print('Database initialized!')
+
+# ========== LỊCH SỬ GIAO DỊCH HŨ CHI TIÊU ==========
+@app.route('/saving-jar/<int:jar_id>/history')
+@login_required
+def saving_jar_history(jar_id):
+    jar = SavingJar.query.filter_by(id=jar_id, user_id=current_user.id).first_or_404()
+    transactions = SavingJarTransaction.query.filter_by(jar_id=jar.id).order_by(SavingJarTransaction.created_at.desc()).all()
+    return render_template('saving_jar_history.html', jar=jar, transactions=transactions)
 
 if __name__ == '__main__':
     with app.app_context():

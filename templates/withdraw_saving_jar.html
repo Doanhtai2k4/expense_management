@@ -1,0 +1,46 @@
+{% extends 'base.html' %}
+{% block title %}Rút tiền khỏi hũ{% endblock %}
+{% block content %}
+<div class="container mt-4">
+    <h2 class="mb-3">Rút tiền khỏi hũ: <span style="color:{{ jar.color }}">{{ jar.icon }} {{ jar.name }}</span></h2>
+    <div class="mb-3">
+        <b>Số dư tài khoản:</b> {{ "{:,.0f}".format(balance) }} VNĐ<br>
+        <b>Số dư hiện tại của hũ:</b> {{ "{:,.0f}".format(jar.current_amount) }} / {{
+        "{:,.0f}".format(jar.target_amount) }} VNĐ
+    </div>
+    <form method="post">
+        <div class="mb-3">
+            <label for="amount" class="form-label">Số tiền muốn rút</label>
+            <input type="text" class="form-control money-input" id="amount" name="amount" min="1"
+                max="{{ jar.current_amount }}" step="0.01" required autocomplete="off">
+        </div>
+        <div class="mb-3">
+            <label for="note" class="form-label">Nội dung rút</label>
+            <textarea class="form-control" id="note" name="note" rows="2"
+                placeholder="Nhập nội dung rút tiền..."></textarea>
+        </div>
+        <button type="submit" class="btn btn-warning">Rút tiền</button>
+        <a href="{{ url_for('saving_jars') }}" class="btn btn-secondary">Quay lại</a>
+    </form>
+    <script>
+        // Định dạng số tiền khi nhập
+        document.addEventListener('DOMContentLoaded', function () {
+            var moneyInputs = document.querySelectorAll('.money-input');
+            moneyInputs.forEach(function (input) {
+                input.addEventListener('input', function (e) {
+                    let value = input.value.replace(/[^\d]/g, '');
+                    if (value) {
+                        input.value = Number(value).toLocaleString('vi-VN');
+                    } else {
+                        input.value = '';
+                    }
+                });
+                // Khi submit form, bỏ định dạng
+                input.form && input.form.addEventListener('submit', function () {
+                    input.value = input.value.replace(/[^\d]/g, '');
+                });
+            });
+        });
+    </script>
+</div>
+{% endblock %}

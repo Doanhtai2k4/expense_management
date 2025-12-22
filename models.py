@@ -129,3 +129,61 @@ class Budget(db.Model):
             'start_date': self.start_date.isoformat(),
             'end_date': self.end_date.isoformat()
         }
+
+# Hũ chi tiêu (Saving Jar / Fund)
+class SavingJar(db.Model):
+    __tablename__ = 'saving_jars'
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    name = db.Column(db.String(100), nullable=False)
+    target_amount = db.Column(db.Numeric(15, 2), nullable=False)
+    current_amount = db.Column(db.Numeric(15, 2), default=0.00)
+    description = db.Column(db.Text)
+    icon = db.Column(db.String(50), default='🏦')
+    color = db.Column(db.String(7), default='#2ecc71')
+    status = db.Column(db.Enum('active', 'completed', 'cancelled'), default='active')  # trạng thái hũ
+    cancelled = db.Column(db.Boolean, default=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    user = db.relationship('User', backref='saving_jars')
+    transactions = db.relationship('SavingJarTransaction', backref='saving_jar', lazy=True, cascade='all, delete-orphan')
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'name': self.name,
+            'target_amount': float(self.target_amount),
+            'current_amount': float(self.current_amount),
+            'description': self.description,
+            'icon': self.icon,
+            'color': self.color,
+            'status': self.status,
+            'cancelled': self.cancelled,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+        }
+
+# Lịch sử giao dịch hũ chi tiêu
+class SavingJarTransaction(db.Model):
+    __tablename__ = 'saving_jar_transactions'
+    id = db.Column(db.Integer, primary_key=True)
+    jar_id = db.Column(db.Integer, db.ForeignKey('saving_jars.id'), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    type = db.Column(db.Enum('deposit', 'withdraw', 'cancel'), nullable=False)
+    amount = db.Column(db.Numeric(15, 2), nullable=False)
+    note = db.Column(db.Text)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    user = db.relationship('User')
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'jar_id': self.jar_id,
+            'user_id': self.user_id,
+            'type': self.type,
+            'amount': float(self.amount),
+            'note': self.note,
+            'created_at': self.created_at.isoformat() if self.created_at else None
+        }

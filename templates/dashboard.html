@@ -134,7 +134,14 @@
                                     {% endif %}
                                 </div>
                                 <div>
-                                    <div class="fw-semibold">{{ transaction.description or 'Không có mô tả' }}</div>
+                                    <div class="fw-semibold">
+                                        {% if 'Nạp vào hũ:' in transaction.description or 'Rút từ hũ:' in
+                                        transaction.description %}
+                                        {{ transaction.description }}
+                                        {% else %}
+                                        {{ transaction.description or 'Không có mô tả' }}
+                                        {% endif %}
+                                    </div>
                                     <small class="text-muted">
                                         <i class="far fa-calendar"></i>
                                         {{ transaction.transaction_date.strftime('%d/%m/%Y %H:%M') }}

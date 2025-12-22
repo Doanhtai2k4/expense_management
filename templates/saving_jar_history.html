@@ -1,0 +1,42 @@
+{% extends 'base.html' %}
+{% block title %}Lịch sử giao dịch hũ {{ jar.name }}{% endblock %}
+{% block content %}
+<div class="container mt-4">
+    <h2 class="mb-3">Lịch sử giao dịch hũ: <span style="color:{{ jar.color }}">{{ jar.icon }} {{ jar.name }}</span></h2>
+    <a href="{{ url_for('saving_jars') }}" class="btn btn-secondary mb-3">Quay lại danh sách hũ</a>
+    <div class="table-responsive">
+        <table class="table table-bordered table-striped">
+            <thead>
+                <tr>
+                    <th>Thời gian</th>
+                    <th>Loại giao dịch</th>
+                    <th>Số tiền</th>
+                    <th>Nội dung</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for t in transactions %}
+                <tr>
+                    <td>{{ t.created_at.strftime('%d/%m/%Y %H:%M') }}</td>
+                    <td>
+                        {% if t.type == 'deposit' %}
+                        <span class="badge bg-success">Nạp</span>
+                        {% elif t.type == 'withdraw' %}
+                        <span class="badge bg-warning text-dark">Rút</span>
+                        {% elif t.type == 'cancel' %}
+                        <span class="badge bg-danger">Huỷ hũ</span>
+                        {% endif %}
+                    </td>
+                    <td>{{ t.amount|round(2) }} VNĐ</td>
+                    <td>{{ t.note or '' }}</td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="4" class="text-center">Chưa có giao dịch nào.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

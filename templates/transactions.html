@@ -101,10 +101,13 @@
                     </div>
                     <div class="d-flex align-items-center">
                         <div class="text-end me-3">
-                            <div class="amount-{{ transaction.type }} fs-5">
-                                {% if transaction.type == 'income' %}+{% else %}-{% endif %}
-                                {{ "{:,.0f}".format(transaction.amount) }} ₫
-                            </div>
+                                {# Hiển thị theo tác động lên số dư: income (+amount), expense (-amount) #}
+                                {% set delta = transaction.amount if transaction.type == 'income' else -transaction.amount %}
+                                {% set sign = '+' if delta >= 0 else '-' %}
+                                {% set css = 'text-success' if delta >= 0 else 'text-danger' %}
+                                <div class="amount-{{ transaction.type }} fs-5 {{ css }}">
+                                    {{ sign }} {{ "{:,.0f}".format((delta|abs)) }} ₫
+                                </div>
                         </div>
                         <form method="POST" action="{{ url_for('delete_transaction', id=transaction.id) }}"
                             onsubmit="return confirm('Bạn có chắc muốn xóa giao dịch này?')">

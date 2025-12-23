@@ -12,6 +12,12 @@ from io import BytesIO
 import base64
 import pandas as pd
 import numpy as np
+import matplotlib
+
+# Dùng backend không cần display để render biểu đồ server-side
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+import matplotlib.ticker as mtick
 
 app = Flask(__name__)
 app.config.from_object(config[os.environ.get('FLASK_ENV', 'development')])
@@ -146,7 +152,8 @@ def dashboard():
                           monthly_income=float(monthly_income),
                           monthly_expense=float(monthly_expense),
                           balance=float(current_user.balance),
-                          recent_transactions=recent_transactions)
+                          recent_transactions=recent_transactions,
+                          timedelta=timedelta)
 
 # ==================== SAVING JARS (HŨ CHI TIÊU) ====================
 
@@ -262,10 +269,18 @@ def withdraw_saving_jar(jar_id):
         now_vn = datetime.utcnow() + timedelta(hours=7)
         sjt = SavingJarTransaction(jar_id=jar.id, user_id=current_user.id, type='withdraw', amount=amount, note=note, created_at=now_vn)
         db.session.add(sjt)
-        # Thêm vào bảng giao dịch chung
+        # Ghi nhận hoàn tiền hũ: giảm chi tiêu tháng (ghi expense âm)
         from models import Transaction
-        t = Transaction(user_id=current_user.id, category_id=None, type='income', amount=amount, description=f'Rút từ hũ: {jar.name}', payment_method='balance', transaction_date=now_vn)
-        db.session.add(t)
+        refund = Transaction(
+            user_id=current_user.id,
+            category_id=None,
+            type='expense',
+            amount=-amount,  # âm để bù chi tiêu đã ghi lúc nạp
+            description=f'Hoàn hũ: {jar.name}',
+            payment_method='saving_jar',
+            transaction_date=now_vn
+        )
+        db.session.add(refund)
         # Nếu hũ đã completed mà rút thì chuyển lại active
         if jar.status == 'completed' and jar.current_amount < jar.target_amount:
             jar.status = 'active'
@@ -288,10 +303,8 @@ def transactions():
     to_date = request.args.get('to_date')
     query = Transaction.query.filter_by(user_id=current_user.id)
     if from_date:
-        from datetime import datetime
         query = query.filter(Transaction.transaction_date >= datetime.strptime(from_date, '%Y-%m-%d'))
     if to_date:
-        from datetime import datetime, timedelta
         # Đến cuối ngày
         end_dt = datetime.strptime(to_date, '%Y-%m-%d') + timedelta(days=1)
         query = query.filter(Transaction.transaction_date < end_dt)
@@ -303,20 +316,12 @@ def transactions():
         .order_by(Transaction.amount.desc())\
         .limit(5).all()
 
-    # Chuyển transaction_date sang giờ Việt Nam (UTC+7)
-    from datetime import timedelta
-    for t in transactions_pagination.items:
-        if t.transaction_date:
-            t.transaction_date = t.transaction_date + timedelta(hours=7)
-    for t in top_transactions:
-        if t.transaction_date:
-            t.transaction_date = t.transaction_date + timedelta(hours=7)
-
     categories = Category.query.filter_by(user_id=current_user.id).all()
     return render_template('transactions.html', 
                           transactions=transactions_pagination,
                           categories=categories,
-                          top_transactions=top_transactions)
+                          top_transactions=top_transactions,
+                          timedelta=timedelta)
 
 @app.route('/transaction/add', methods=['POST'])
 @login_required
@@ -495,6 +500,97 @@ def analytics_overview():
             'expense': total_expense
         }
     })
+
+
+@app.route('/api/analytics/overview-mpl.png')
+@login_required
+def analytics_overview_mpl():
+    """Render biểu đồ dashboard bằng Matplotlib và trả về PNG."""
+    end_date = datetime.now()
+    start_date = end_date - timedelta(days=365)
+
+    transactions = Transaction.query.filter(
+        Transaction.user_id == current_user.id,
+        Transaction.transaction_date >= start_date
+    ).all()
+
+    # Chuẩn bị figure
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4), gridspec_kw={'width_ratios': [3, 2]})
+
+    if not transactions:
+        # Không có dữ liệu: hiển thị thông báo
+        fig.text(0.5, 0.5, 'Chưa có dữ liệu giao dịch', ha='center', va='center', fontsize=14)
+    else:
+        df = pd.DataFrame([{
+            'date': t.transaction_date,
+            'amount': float(t.amount),
+            'type': t.type,
+            'category': t.category.name if t.category else 'Khác'
+        } for t in transactions])
+
+        df['date'] = pd.to_datetime(df['date'])
+        df['month'] = df['date'].dt.to_period('M')
+        monthly = df.groupby(['month', 'type'])['amount'].sum().unstack(fill_value=0)
+
+        now = pd.Timestamp.now().to_period('M')
+        months = [(now - i).strftime('%Y-%m') for i in reversed(range(12))]
+
+        income_series = []
+        expense_series = []
+        for m in months:
+            period = pd.Period(m)
+            income_series.append(float(monthly.loc[period]['income']) if period in monthly.index and 'income' in monthly.columns else 0)
+            expense_series.append(float(monthly.loc[period]['expense']) if period in monthly.index and 'expense' in monthly.columns else 0)
+
+        ax_line = axes[0]
+        ax_line.plot(months, income_series, label='Thu nhập', color='#10b981', marker='o')
+        ax_line.plot(months, expense_series, label='Chi tiêu', color='#ef4444', marker='o')
+        ax_line.set_title('Xu hướng thu/chi 12 tháng', fontsize=11)
+        ax_line.set_ylabel('Số tiền (₫)')
+        ax_line.ticklabel_format(style='plain', axis='y')
+        currency_fmt = mtick.FuncFormatter(lambda x, pos: f"{int(x):,} ₫")
+        ax_line.yaxis.set_major_formatter(currency_fmt)
+        ax_line.tick_params(axis='x', rotation=45)
+        ax_line.grid(alpha=0.2)
+        ax_line.legend()
+
+        # Biểu đồ tròn theo danh mục chi tiêu
+        ax_pie = axes[1]
+        expense_df = df[df['type'] == 'expense']
+        if expense_df.empty:
+            ax_pie.text(0.5, 0.5, 'Chưa có chi tiêu', ha='center', va='center')
+        else:
+            category_sum = expense_df.groupby('category')['amount'].sum().sort_values(ascending=False)
+            wedges, texts = ax_pie.pie(
+                category_sum.values,
+                labels=None,
+                autopct=None,  # bỏ % trên biểu đồ
+                startangle=90
+            )
+            total_amt = category_sum.sum()
+            legend_labels = [
+                f"{cat}: {amt/total_amt:.0%} ({int(amt):,} ₫)"
+                for cat, amt in category_sum.items()
+            ]
+            ax_pie.legend(
+                wedges,
+                legend_labels,
+                title="Danh mục",
+                loc='upper center',
+                bbox_to_anchor=(0.5, -0.12),
+                ncol=2,
+                fontsize=8
+            )
+            ax_pie.set_title('Chi tiêu theo danh mục', fontsize=11)
+
+    # Thêm khoảng trống đáy để legend không đè lên pie
+    plt.subplots_adjust(bottom=0.22)
+    fig.tight_layout()
+    buf = BytesIO()
+    fig.savefig(buf, format='png', dpi=120, bbox_inches='tight')
+    plt.close(fig)
+    buf.seek(0)
+    return send_file(buf, mimetype='image/png')
 
 # ==================== CATEGORIES ====================
 
